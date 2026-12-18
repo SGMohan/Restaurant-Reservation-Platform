@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useLocation } from "react-router-dom";
 import axios from "axios";
 import {
@@ -11,6 +11,7 @@ import Star from "../Components/Star";
 import ReviewCarousel from "../Components/ReviewCarousel";
 import { useApp } from "../Context/AppContext";
 import toast from "react-hot-toast";
+import { optimizeImageUrl } from "../utils/image";
 
 const DiningDetails = () => {
   const { _id } = useParams();
@@ -22,6 +23,8 @@ const DiningDetails = () => {
   const [mainImage, setMainImage] = useState("");
   const [selectedDate, setSelectedDate] = useState("");
   const [selectedTime, setSelectedTime] = useState("");
+  const [isTimeDropdownOpen, setIsTimeDropdownOpen] = useState(false);
+  const timeDropdownRef = useRef(null);
   const [guests, setGuests] = useState(1);
   const [isAvailable, setIsAvailable] = useState(false);
   const [reviews, setReviews] = useState(dummyReviews);
@@ -30,11 +33,45 @@ const DiningDetails = () => {
   const [availableTimeSlots, setAvailableTimeSlots] = useState([]);
   const [loadingTimes, setLoadingTimes] = useState(false);
   const [checkingAvailability, setCheckingAvailability] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [availabilityMessage, setAvailabilityMessage] = useState("");
   const [isRestaurantOwner, setIsRestaurantOwner] = useState(false);
   const [randomRating, setRandomRating] = useState(0);
   const [randomReviewCount, setRandomReviewCount] = useState(0);
   const navigate = useNavigate();
+
+  // Close custom time dropdown on outside click or Escape
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (
+        timeDropdownRef.current &&
+        !timeDropdownRef.current.contains(event.target)
+      ) {
+        setIsTimeDropdownOpen(false);
+      }
+    };
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") {
+        setIsTimeDropdownOpen(false);
+      }
+    };
+
+    if (isTimeDropdownOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("keydown", handleEscape);
+      return () => {
+        document.removeEventListener("mousedown", handleClickOutside);
+        document.removeEventListener("keydown", handleEscape);
+      };
+    }
+  }, [isTimeDropdownOpen]);
+
+  useEffect(() => {
+    if (!selectedDate || loadingTimes) {
+      setIsTimeDropdownOpen(false);
+    }
+  }, [selectedDate, loadingTimes]);
 
   // Function to generate random rating between 3.0 and 5.0 with 0.5 increments
   const generateRandomRating = () => {
@@ -235,6 +272,7 @@ const DiningDetails = () => {
       return;
     }
 
+    setIsSubmitting(true);
     try {
       if (isModifying) {
         // Update existing reservation
@@ -253,9 +291,8 @@ const DiningDetails = () => {
 
         if (updateResponse.data.success) {
           toast.success("Reservation updated successfully!");
-          setTimeout(() => {
-            navigate("/my-bookings");
-          }, 2000);
+          navigate("/my-bookings");
+          window.scrollTo(0, 0);
         }
       } else {
         // Create new reservation
@@ -279,10 +316,8 @@ const DiningDetails = () => {
           toast.success(
             reservationResponse.data.message || "Booking Created Successfully!"
           );
-          setTimeout(() => {
-            navigate("/my-bookings");
-            window.scrollTo(0, 0);
-          }, 2000);
+          navigate("/my-bookings");
+          window.scrollTo(0, 0);
         }
       }
     } catch (error) {
@@ -291,6 +326,8 @@ const DiningDetails = () => {
         error.response?.data?.message ||
           "Something went wrong. Please try again."
       );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -424,7 +461,7 @@ const DiningDetails = () => {
             </button>
 
             <button
-              onClick={() => (window.location.href = "/restaurants")}
+              onClick={() => navigate("/restaurants")}
               className="px-3 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors hover:cursor-pointer"
             >
               Browse Restaurants
@@ -469,10 +506,11 @@ const DiningDetails = () => {
       {/* Dining Images */}
       <div className="flex flex-col lg:flex-row mt-6 gap-6">
         {/* Main Image */}
-        <div className="lg:w-1/2 w-full aspect-[4/3] overflow-hidden rounded-xl shadow-lg">
+        <div className="lg:w-1/2 w-full aspect-[4/3] overflow-hidden rounded-xl shadow-lg bg-gray-100">
           <img
-            src={mainImage}
+            src={optimizeImageUrl(mainImage, 1200)}
             alt="Dining Area"
+            decoding="async"
             className="w-full h-full object-cover cursor-pointer transition-transform duration-300"
           />
         </div>
@@ -482,12 +520,13 @@ const DiningDetails = () => {
           {restaurant.images?.map((image, index) => (
             <div
               key={index}
-              className="aspect-[4/3] overflow-hidden rounded-2xl shadow-md cursor-pointer"
+              className="aspect-[4/3] overflow-hidden rounded-2xl shadow-md cursor-pointer bg-gray-100"
               onClick={() => setMainImage(image)}
             >
               <img
-                src={image || "/api/placeholder/300/200"}
+                src={optimizeImageUrl(image, 500) || "/api/placeholder/300/200"}
                 loading="lazy"
+                decoding="async"
                 alt="Dining Images"
                 className={`w-full h-full object-cover transition-transform duration-300 border-2 rounded-2xl ${
                   mainImage === image
@@ -604,31 +643,31 @@ const DiningDetails = () => {
                   Time
                 </label>
               </div>
-              <div className="relative">
-                <select
+              <div className="relative" ref={timeDropdownRef}>
+                <button
                   id="time"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 appearance-none"
-                  required
-                  onChange={(e) => setSelectedTime(e.target.value)}
-                  value={selectedTime}
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={isTimeDropdownOpen}
                   disabled={!selectedDate || loadingTimes}
+                  onClick={() => setIsTimeDropdownOpen((prev) => !prev)}
+                  className={`w-full rounded-lg border border-gray-300 px-3 py-2.5 pr-8 text-left text-sm outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors ${
+                    !selectedDate || loadingTimes
+                      ? "bg-gray-100 text-gray-400 cursor-not-allowed"
+                      : "bg-white text-gray-900 cursor-pointer"
+                  }`}
                 >
-                  <option value="">Select time</option>
-                  {availableTimeSlots.length > 0 ? (
-                    availableTimeSlots.map((timeSlot) => (
-                      <option key={timeSlot} value={timeSlot}>
-                        {formatTimeForDisplay(timeSlot)}
-                      </option>
-                    ))
-                  ) : (
-                    <option value="" disabled>
-                      {loadingTimes ? "Loading times..." : "No available times"}
-                    </option>
-                  )}
-                </select>
+                  {selectedTime
+                    ? formatTimeForDisplay(selectedTime)
+                    : loadingTimes
+                    ? "Loading times..."
+                    : "Select time"}
+                </button>
                 <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-700">
                   <svg
-                    className="h-4 w-4"
+                    className={`h-4 w-4 transition-transform duration-200 ${
+                      isTimeDropdownOpen ? "rotate-180" : ""
+                    }`}
                     fill="currentColor"
                     viewBox="0 0 20 20"
                   >
@@ -639,6 +678,42 @@ const DiningDetails = () => {
                     />
                   </svg>
                 </div>
+
+                {isTimeDropdownOpen && (
+                  <ul
+                    role="listbox"
+                    aria-labelledby="time"
+                    className="no-scrollbar absolute left-0 right-0 z-30 mt-1 max-h-[180px] overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg"
+                  >
+                    {availableTimeSlots.length > 0 ? (
+                      availableTimeSlots.map((timeSlot) => {
+                        const isSelected = selectedTime === timeSlot;
+                        return (
+                          <li key={timeSlot} role="option" aria-selected={isSelected}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedTime(timeSlot);
+                                setIsTimeDropdownOpen(false);
+                              }}
+                              className={`flex h-9 w-full items-center px-3 text-left text-sm transition-colors cursor-pointer ${
+                                isSelected
+                                  ? "bg-blue-50 text-blue-600 font-medium"
+                                  : "text-gray-700 hover:bg-gray-100"
+                              }`}
+                            >
+                              {formatTimeForDisplay(timeSlot)}
+                            </button>
+                          </li>
+                        );
+                      })
+                    ) : (
+                      <li className="flex h-9 items-center px-3 text-sm text-gray-400">
+                        {loadingTimes ? "Loading times..." : "No available times"}
+                      </li>
+                    )}
+                  </ul>
+                )}
               </div>
             </div>
 
@@ -692,18 +767,26 @@ const DiningDetails = () => {
                 !isAvailable ||
                 !selectedDate ||
                 !selectedTime ||
-                checkingAvailability
+                checkingAvailability ||
+                isSubmitting
               }
               className={`w-full md:w-auto rounded-lg px-6 py-3 text-sm sm:text-base transition-all shadow-md hover:shadow-lg ${
                 isAvailable &&
                 selectedDate &&
                 selectedTime &&
-                !checkingAvailability
+                !checkingAvailability &&
+                !isSubmitting
                   ? "bg-blue-500 hover:bg-blue-600 active:scale-95 text-white hover:cursor-pointer"
                   : "bg-gray-400 text-gray-200 cursor-not-allowed"
               }`}
             >
-              {isModifying ? "Update" : "Book Now"}
+              {isSubmitting
+                ? isModifying
+                  ? "Updating..."
+                  : "Booking..."
+                : isModifying
+                ? "Update"
+                : "Book Now"}
             </button>
           </div>
         </form>

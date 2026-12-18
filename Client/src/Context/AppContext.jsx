@@ -1,4 +1,3 @@
-import axios from "axios";
 import {
   createContext,
   useContext,
@@ -6,9 +5,20 @@ import {
   useEffect,
   useCallback,
   useMemo,
+  useRef,
 } from "react";
 import PropTypes from "prop-types";
 import toast from "react-hot-toast";
+import {
+  api,
+  dedupedGet,
+  getFriendlyErrorMessage,
+  readCache,
+  writeCache,
+} from "../utils/api";
+
+const DININGS_CACHE_KEY = "dinearea_dinings_v1";
+const DININGS_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 // Create App Context
 const AppContext = createContext();
@@ -22,11 +32,12 @@ export const useApp = () => useContext(AppContext);
  * AppProvider Component - Provides global state management for the application
  */
 const AppProvider = ({ children }) => {
-  // Environment variables
   const BACKEND_URL = import.meta.env.VITE_BACKEND_URL;
   const CURRENCY = import.meta.env.VITE_CURRENCY;
 
-  // State variables
+  // Hydrate dinings immediately from cache for instant first paint
+  const initialCache = useMemo(() => readCache(DININGS_CACHE_KEY, DININGS_CACHE_TTL), []);
+
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(
     () => localStorage.getItem("token") || null
@@ -35,8 +46,18 @@ const AppProvider = ({ children }) => {
   const [isOwner, setIsOwner] = useState(false);
   const [showRegister, setShowRegister] = useState(false);
   const [searchRestaurants, setSearchRestaurants] = useState([]);
-  const [dinings, setDinings] = useState([]);
-  const [loadingUser, setLoadingUser] = useState(true);
+  const [dinings, setDinings] = useState(() =>
+    Array.isArray(initialCache?.data) ? initialCache.data : []
+  );
+  const [loadingDinings, setLoadingDinings] = useState(
+    () => !(Array.isArray(initialCache?.data) && initialCache.data.length > 0)
+  );
+  const [diningsError, setDiningsError] = useState(null);
+  const [loadingUser, setLoadingUser] = useState(
+    () => Boolean(localStorage.getItem("token"))
+  );
+
+  const diningsRequestRef = useRef(null);
 
   /**
    * Clears authentication data from state and localStorage
@@ -52,20 +73,58 @@ const AppProvider = ({ children }) => {
   }, []);
 
   /**
-   * Fetches dining data from the backend
+   * Fetches dining data from the backend with deduplication and caching
    */
-  const fetchDinings = useCallback(async () => {
-    try {
-      const { data } = await axios.get(`${BACKEND_URL}/dinings`);
-      if (data.success) {
-        setDinings(data.dinings);
-      } else {
-        toast.error(data.message);
+  const fetchDinings = useCallback(
+    async ({ force = false } = {}) => {
+      if (diningsRequestRef.current && !force) {
+        return diningsRequestRef.current;
       }
-    } catch (error) {
-      toast.error(error.response?.data?.message || error.message);
-    }
-  }, [BACKEND_URL]);
+
+      const cached = !force ? readCache(DININGS_CACHE_KEY, DININGS_CACHE_TTL) : null;
+      if (cached?.data && cached.isFresh && Array.isArray(cached.data)) {
+        setDinings((prev) => (prev.length > 0 ? prev : cached.data));
+        setLoadingDinings(false);
+        setDiningsError(null);
+        return cached.data;
+      }
+
+      if (!cached?.data?.length) {
+        setLoadingDinings(true);
+      }
+      setDiningsError(null);
+
+      const request = dedupedGet("/dinings")
+        .then(({ data }) => {
+          if (data.success && Array.isArray(data.dinings)) {
+            setDinings(data.dinings);
+            writeCache(DININGS_CACHE_KEY, data.dinings);
+            setDiningsError(null);
+            return data.dinings;
+          }
+          const msg = data.message || "Failed to load restaurants";
+          setDiningsError(msg);
+          return null;
+        })
+        .catch((error) => {
+          const msg = getFriendlyErrorMessage(error, "Failed to load restaurants");
+          setDiningsError(msg);
+          // Preserve cached/previously loaded dinings silently when available
+          if (!cached?.data?.length) {
+            toast.error(msg);
+          }
+          return null;
+        })
+        .finally(() => {
+          setLoadingDinings(false);
+          diningsRequestRef.current = null;
+        });
+
+      diningsRequestRef.current = request;
+      return request;
+    },
+    []
+  );
 
   /**
    * Fetches user details using the provided token
@@ -73,7 +132,7 @@ const AppProvider = ({ children }) => {
   const fetchUserDetails = useCallback(
     async (currentToken) => {
       try {
-        const { data } = await axios.get(`${BACKEND_URL}/auth/user/me`, {
+        const { data } = await dedupedGet("/auth/user/me", {
           headers: { Authorization: `Bearer ${currentToken}` },
         });
 
@@ -90,6 +149,7 @@ const AppProvider = ({ children }) => {
               ? prev
               : newSearches;
           });
+          localStorage.setItem("user", JSON.stringify(data.data));
           setIsLogin(true);
           setIsOwner(data.data.role === "owner");
         } else {
@@ -103,7 +163,7 @@ const AppProvider = ({ children }) => {
         setLoadingUser(false);
       }
     },
-    [BACKEND_URL, clearAuth]
+    [clearAuth]
   );
 
   /**
@@ -118,7 +178,6 @@ const AppProvider = ({ children }) => {
       setIsLogin(true);
       setIsOwner(userData.role === "owner");
       setLoadingUser(false);
-      // Fetch user details in background without awaiting
       fetchUserDetails(authToken);
     },
     [fetchUserDetails]
@@ -130,8 +189,8 @@ const AppProvider = ({ children }) => {
   const logout = useCallback(async () => {
     try {
       if (token) {
-        await axios.post(
-          `${BACKEND_URL}/auth/logout`,
+        await api.post(
+          "/auth/logout",
           {},
           { headers: { Authorization: `Bearer ${token}` } }
         );
@@ -145,7 +204,7 @@ const AppProvider = ({ children }) => {
     } finally {
       clearAuth();
     }
-  }, [BACKEND_URL, token, clearAuth]);
+  }, [token, clearAuth]);
 
   // Initialize authentication state on app load
   useEffect(() => {
@@ -175,10 +234,13 @@ const AppProvider = ({ children }) => {
     initializeAuth();
   }, [fetchUserDetails, clearAuth]);
 
-  // Fetch dining data on component mount
+  // Fetch dinings once on mount (stale-while-revalidate when cached)
   useEffect(() => {
+    if (initialCache?.isFresh) {
+      return;
+    }
     fetchDinings();
-  }, [fetchDinings]);
+  }, [fetchDinings, initialCache]);
 
   // Memoized context value to prevent unnecessary re-renders
   const contextValue = useMemo(
@@ -204,6 +266,8 @@ const AppProvider = ({ children }) => {
       setLoadingUser,
       dinings,
       setDinings,
+      loadingDinings,
+      diningsError,
       fetchDinings,
     }),
     [
@@ -220,6 +284,8 @@ const AppProvider = ({ children }) => {
       searchRestaurants,
       loadingUser,
       dinings,
+      loadingDinings,
+      diningsError,
       fetchDinings,
     ]
   );
@@ -229,7 +295,6 @@ const AppProvider = ({ children }) => {
   );
 };
 
-// PropTypes validation
 AppProvider.propTypes = {
   children: PropTypes.node.isRequired,
 };

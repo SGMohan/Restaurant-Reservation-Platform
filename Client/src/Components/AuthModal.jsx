@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import ReactDOM from "react-dom";
 import { useNavigate } from "react-router-dom";
+import PasswordEyeIcon from "./PasswordEyeIcon";
 import { assets } from "../assets/assets";
 import { useApp } from "../Context/AppContext";
 import { toast } from "react-hot-toast";
@@ -26,11 +27,23 @@ const AuthModal = ({
   const [name, setName] = useState("");
   const [email, setEmail] = useState(resetEmail || "");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
   const [resetEmailInput, setResetEmailInput] = useState("");
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Switch auth view, clear stale alerts, and carry over email to forgot-password
+  const switchView = (nextView) => {
+    if (nextView === "forgot" && (view === "login" || view === "signup") && email.trim()) {
+      setResetEmailInput(email.trim());
+    }
+    setView(nextView);
+    setShowPassword(false);
+    setError(null);
+    setSuccess(null);
+  };
 
   // Set initial state based on props
   useEffect(() => {
@@ -86,22 +99,23 @@ const AuthModal = ({
           setError(res.data.message || "Login failed");
         }
       } else if (view === "forgot") {
-        // Handle password reset request - FIXED: Don't treat 400 as error
+        // Handle password reset request
         const res = await axios.post(`${BACKEND_URL}/auth/forgot-password`, {
           email: resetEmailInput,
         });
 
-        // Always show success message for security (even if email doesn't exist)
-        setView("check-email");
-        setError(null);
+        if (res.data.success) {
+          switchView("check-email");
+        } else {
+          setError(res.data.message || "Failed to send password reset email");
+        }
       }
     } catch (error) {
       console.error("Authentication error:", error);
 
-      if (view === "forgot") {
-        // For forgot password, always show success message for security
-        setView("check-email");
-        setError(null);
+      if (view === "forgot" && error.response?.status === 400) {
+        // Keep generic message for unknown emails to avoid revealing account existence
+        switchView("check-email");
       } else {
         const errorMessage =
           error.response?.data?.message ||
@@ -121,15 +135,17 @@ const AuthModal = ({
   // Reset form when modal opens
   useEffect(() => {
     if (isOpen) {
+      setView(initialView);
       setName("");
       setPassword("");
+      setShowPassword(false);
       setConfirmPassword("");
       setResetEmailInput("");
       setError(null);
       setSuccess(null);
       setIsLoading(false);
     }
-  }, [isOpen]);
+  }, [isOpen, initialView]);
 
   // Close modal on escape key
   useEffect(() => {
@@ -188,7 +204,7 @@ const AuthModal = ({
               <img
                 src={assets.personIcon}
                 alt="Person Icon"
-                className="invert opacity-100"
+                className="brightness-0"
               />
               <input
                 type="text"
@@ -205,7 +221,7 @@ const AuthModal = ({
               <img
                 src={assets.mailIcon}
                 alt="Mail Icon"
-                className="invert opacity-100"
+                className="brightness-0"
               />
               <input
                 type="email"
@@ -222,10 +238,10 @@ const AuthModal = ({
               <img
                 src={assets.lockIcon}
                 alt="Lock Icon"
-                className="invert opacity-100"
+                className="brightness-0"
               />
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="outline-none text-gray-600 flex-1 min-w-0"
@@ -233,6 +249,19 @@ const AuthModal = ({
                 required
                 disabled={isLoading}
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="text-black hover:opacity-70 shrink-0 cursor-pointer focus:outline-none transition-opacity"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                tabIndex={-1}
+              >
+                {showPassword ? (
+                  <PasswordEyeIcon isOpen={false} className="w-5 h-5" />
+                ) : (
+                  <PasswordEyeIcon isOpen={true} className="w-5 h-5" />
+                )}
+              </button>
             </div>
 
             <button
@@ -252,7 +281,7 @@ const AuthModal = ({
               <img
                 src={assets.mailIcon}
                 alt="Mail Icon"
-                className="invert opacity-100"
+                className="brightness-0"
               />
               <input
                 type="email"
@@ -303,7 +332,7 @@ const AuthModal = ({
             <div className="flex flex-col gap-3">
               <button
                 onClick={() => {
-                  setView("forgot");
+                  switchView("forgot");
                   setResetEmailInput("");
                 }}
                 className="text-indigo-600 hover:text-indigo-700 text-sm font-medium hover:cursor-pointer hover:underline transition-colors"
@@ -312,7 +341,7 @@ const AuthModal = ({
               </button>
 
               <button
-                onClick={() => setView("login")}
+                onClick={() => switchView("login")}
                 className="text-gray-600 hover:text-gray-700 text-sm font-medium hover:cursor-pointer hover:underline transition-colors"
               >
                 Back to Login
@@ -328,7 +357,7 @@ const AuthModal = ({
               <img
                 src={assets.mailIcon}
                 alt="Mail Icon"
-                className="invert opacity-100"
+                className="brightness-0"
               />
               <input
                 type="email"
@@ -345,10 +374,10 @@ const AuthModal = ({
               <img
                 src={assets.lockIcon}
                 alt="Lock Icon"
-                className="invert opacity-100"
+                className="brightness-0"
               />
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="outline-none text-gray-600 flex-1 min-w-0"
@@ -356,10 +385,23 @@ const AuthModal = ({
                 required
                 disabled={isLoading}
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="text-black hover:opacity-70 shrink-0 cursor-pointer focus:outline-none transition-opacity"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                tabIndex={-1}
+              >
+                {showPassword ? (
+                  <PasswordEyeIcon isOpen={false} className="w-5 h-5" />
+                ) : (
+                  <PasswordEyeIcon isOpen={true} className="w-5 h-5" />
+                )}
+              </button>
             </div>
 
             <p
-              onClick={() => setView("forgot")}
+              onClick={() => switchView("forgot")}
               className="text-indigo-700 mb-4 cursor-pointer text-xs hover:underline"
             >
               Forgot Password?
@@ -387,7 +429,7 @@ const AuthModal = ({
           <p className="text-center mt-4 text-gray-800 text-xs">
             Already have an account?{" "}
             <span
-              onClick={() => setView("login")}
+              onClick={() => switchView("login")}
               className="text-indigo-700 cursor-pointer underline hover:text-indigo-800"
             >
               Login
@@ -399,7 +441,7 @@ const AuthModal = ({
           <p className="text-center mt-4 text-gray-800 text-xs">
             Remember your password?{" "}
             <span
-              onClick={() => setView("login")}
+              onClick={() => switchView("login")}
               className="text-indigo-700 cursor-pointer underline hover:text-indigo-800"
             >
               Sign In
@@ -413,7 +455,7 @@ const AuthModal = ({
           <p className="text-center mt-4 text-gray-800 text-xs">
             Don't have an account?{" "}
             <span
-              onClick={() => setView("signup")}
+              onClick={() => switchView("signup")}
               className="text-indigo-700 cursor-pointer underline hover:text-indigo-800"
             >
               Sign Up

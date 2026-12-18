@@ -21,12 +21,13 @@ DiningRouter.post(
           success: false,
         });
       }
-      //upload images to cloudinary
+      //upload images to cloudinary with automatic format & quality compression
       const uploadImages = req.files.map(async (file) => {
         const response = await cloudinary.uploader.upload(file.path, {
           folder: "dining_images",
-          format: "png",
-          transformation: [{ format: "png" }],
+          transformation: [
+            { width: 1200, crop: "limit", quality: "auto", fetch_format: "auto" },
+          ],
         });
         return response.secure_url;
       });
@@ -62,16 +63,17 @@ DiningRouter.post(
 DiningRouter.get("/", async (_, res) => {
   try {
     const dinings = await DiningModel.find({ isAvailable: true })
-      .populate(
-        {
-          path: "restaurant", 
-          populate: {
-            path: "owner",
-            select: "name email"
-          }
-      }
-      )
-      .sort({ createdAt: -1 });
+      .populate({
+        path: "restaurant",
+        populate: {
+          path: "owner",
+          select: "name",
+        },
+      })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
     return res.status(200).json({
       message: "Dinings fetched successfully",
       success: true,
@@ -91,7 +93,7 @@ DiningRouter.get("/owner", verifyToken, async (req, res) => {
   try {
     const restaurantData = await RestaurantModel.findOne({
       owner: req.user._id,
-    });
+    }).lean();
     
     if (!restaurantData) {
       return res.status(404).json({
@@ -102,7 +104,9 @@ DiningRouter.get("/owner", verifyToken, async (req, res) => {
     
     const dinings = await DiningModel.find({ 
       restaurant: restaurantData._id 
-    }).populate("restaurant");
+    })
+      .populate("restaurant")
+      .lean();
     
     return res.status(200).json({
       message: "Data fetched successfully",

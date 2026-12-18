@@ -36,5 +36,8 @@ const ReviewSchema = new mongoose.Schema(
 );
 
 
+ReviewSchema.index({ dining: 1, createdAt: -1 });
+ReviewSchema.index({ user: 1, dining: 1 });
+
 const ReviewModel = mongoose.model("reviews", ReviewSchema);
 module.exports = ReviewModel;

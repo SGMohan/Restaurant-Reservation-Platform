@@ -4,7 +4,8 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const { verifyToken } = require("../middleware/auth.middleware");
-const sendEmail = require("../config/sendgrid");
+const sendEmail = require("../config/brevo");
+const { forgotPasswordTemplate } = require("../utils/emailTemplates");
 
 // Health check endpoint to verify server is running
 AuthRouter.get("/", async (_, res) => {
@@ -163,12 +164,11 @@ AuthRouter.post("/forgot-password", async (req, res) => {
     )}`;
 
     try {
-      // Send password reset email using nodemailer
-      // FIXED: Ensure from field correctly matches authenticated EMAIL_USER to avoid spoofing rejections on Render
+      // Send password reset email via Brevo
       await sendEmail({
         from: {
           name: "DineArea Security",
-          address: process.env.EMAIL_USER,
+          email: process.env.EMAIL_FROM,
         },
         to: user.email,
         subject: "Password Reset Request for Your DineArea Account",
@@ -182,120 +182,42 @@ This link expires in 15 minutes. If you didn't make this request, please contact
 
 Best regards,
 The DineArea Team`.trim(),
-        html: `<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DineArea Password Reset</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            line-height: 1.6;
-            color: #333;
-            max-width: 600px;
-            margin: 0 auto;
-            padding: 20px;
-        }
-        .header {
-            text-align: center;
-            padding-bottom: 20px;
-            border-bottom: 2px solid #f0f0f0;
-            margin-bottom: 25px;
-        }
-        .logo {
-            font-size: 24px;
-            font-weight: bold;
-            color: #000000;
-            margin-bottom: 10px;
-        }
-        .content {
-            background-color: #f9f9f9;
-            padding: 20px;
-            border-radius: 5px;
-            margin: 20px 0;
-        }
-        .button {
-            display: inline-block;
-            background-color: #2b6cb0;
-              color: white !important;
-            padding: 12px 24px;
-            text-decoration: none;
-            border-radius: 4px;
-            font-weight: bold;
-            margin: 15px 0;
-        }
-        .footer {
-            margin-top: 30px;
-            padding-top: 20px;
-            border-top: 1px solid #eee;
-            color: #666;
-            font-size: 12px;
-            text-align: center;
-        }
-        .warning {
-            background-color: #fffaf0;
-            border-left: 4px solid #dd6b20;
-            padding: 12px;
-            margin: 20px 0;
-            border-radius: 0 4px 4px 0;
-        }
-        .details {
-            margin: 15px 0;
-            line-height: 1.8;
-        }
-    </style>
-</head>
-<body>
-    <div class="header">
-        <div class="logo">DineArea</div>
-        <h2 style="color: #000000; margin: 0;">Password Reset Request</h2>
-    </div>
-    
-    <p>Hello ${user.name || "Valued Guest"},</p>
-    
-    <p>We received a request to reset the password for your DineArea account. Click the button below to create a new password:</p>
-    
-    <div style="text-align: center;">
-        <a href="${RESET_URL}" class="button">Reset Password</a>
-    </div>
-    
-    <div class="warning">
-        <strong>Important:</strong> This password reset link will expire in <strong>15 minutes</strong> for your security.
-    </div>
-    
-    <div class="content">
-        <h3 style="margin-top: 0;">Account Details:</h3>
-        <div class="details">
-            <p><strong>Email:</strong> ${user.email}</p>
-            <p><strong>Request Time:</strong> ${new Date().toLocaleString()}</p>
-            <p><strong>Expiration:</strong> ${new Date(
-              Date.now() + 15 * 60000
-            ).toLocaleString()}</p>
-        </div>
-    </div>
-    
-    <p>If you didn't request this password reset, please ignore this email or contact our support team to secure your account.</p>
-    
-    <div class="footer">
-        <p>Thank you,<br>The DineArea Team</p>
-        <p>© ${new Date().getFullYear()} DineArea. All rights reserved.</p>
-        <p>This is an automated message. Please do not reply to this email.</p>
-    </div>
-</body>
-</html>`,
+        html: forgotPasswordTemplate({
+          name: user.name,
+          email: user.email,
+          resetUrl: RESET_URL,
+          requestTime: new Date().toLocaleString("en-IN", {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }),
+          expiryTime: new Date(Date.now() + 15 * 60000).toLocaleString(
+            "en-IN",
+            {
+              dateStyle: "medium",
+              timeStyle: "short",
+            }
+          ),
+        }),
         headers: {
           "X-Priority": "1",
           Importance: "high",
           "X-MSMail-Priority": "High",
-          "X-Mailer": "Nodemailer",
         },
       });
-      // FIXED: Added helpful log for successful process entry
-      console.log(`Password reset email triggered for: ${user.email}`); 
+      console.log(`Password reset email sent for: ${user.email}`);
     } catch (error) {
-       // FIXED: More descriptive log for easier production debugging
       console.error(`FORGOT-PASSWORD EMAIL ERROR for ${user.email}:`, error.message);
+
+      // Clear token since the reset email could not be delivered
+      await UserModel.updateOne(
+        { _id: user._id },
+        { resetToken: null, resetTokenExpiry: null }
+      );
+
+      return res.status(500).json({
+        message: "Failed to send password reset email. Please try again later.",
+        success: false,
+      });
     }
 
     return res.status(200).json({
@@ -407,7 +329,7 @@ AuthRouter.get("/user/me", verifyToken, async (req, res) => {
   try {
     const _id = req.user._id;
     // Find user by ID and exclude password field
-    const user = await UserModel.findById(_id).select("-password");
+    const user = await UserModel.findById(_id).select("-password").lean();
     if (!user) {
       return res.status(404).json({
         message: "User not found",

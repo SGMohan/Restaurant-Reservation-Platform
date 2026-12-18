@@ -13,8 +13,9 @@ const uploadImages = async (files) => {
   const uploads = files.map(async (file) => {
     const response = await cloudinary.uploader.upload(file.path, {
       folder: "reviews",
-      format: "png",
-      transformation: [{ format: "png" }],
+      transformation: [
+        { width: 1200, crop: "limit", quality: "auto", fetch_format: "auto" },
+      ],
     });
     return response.secure_url;
   });

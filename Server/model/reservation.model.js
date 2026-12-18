@@ -30,5 +30,9 @@ const ReservationSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+ReservationSchema.index({ user: 1, createdAt: -1 });
+ReservationSchema.index({ dining: 1, reservationDateTime: 1, status: 1 });
+ReservationSchema.index({ restaurant: 1, createdAt: -1 });
+
 const ReservationModel = mongoose.model("reservations", ReservationSchema);
 module.exports = ReservationModel;

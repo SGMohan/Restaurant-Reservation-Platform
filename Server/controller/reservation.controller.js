@@ -4,7 +4,11 @@ const ReservationModel = require("../model/reservation.model");
 const DiningModel = require("../model/dining.model");
 const { verifyToken } = require("../middleware/auth.middleware");
 const RestaurantModel = require("../model/restaurant.model");
-const sendEmail = require("../config/sendgrid");
+const sendEmail = require("../config/brevo");
+const {
+  bookingConfirmationTemplate,
+  paymentConfirmationTemplate,
+} = require("../utils/emailTemplates");
 const stripe = require("../config/stripe");
 
 // Create Stripe payment session
@@ -228,39 +232,23 @@ ReservationRouter.post(
               await sendEmail({
                 from: {
                   name: "DineArea",
-                  address: process.env.EMAIL_USER,
+                  email: process.env.EMAIL_FROM,
                 },
                 to: populatedBooking.user.email,
                 subject: `Payment Confirmed - ${populatedBooking.dining.restaurant.name}`,
-                html: `
-                  <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-                    <h2 style="color: #333;">Payment Confirmed!</h2>
-                    <p>Hi ${populatedBooking.user.name},</p>
-                    <p>Your payment has been successfully processed and your booking is now confirmed!</p>
-                    
-                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 5px; margin: 20px 0;">
-                      <h3 style="margin-top: 0;">Booking Details:</h3>
-                      <p><strong>Restaurant:</strong> ${
-                        populatedBooking.dining.restaurant.name
-                      }</p>
-                      <p><strong>Date & Time:</strong> ${new Date(
-                        populatedBooking.reservationDateTime
-                      ).toLocaleString()}</p>
-                      <p><strong>Guests:</strong> ${populatedBooking.guests}</p>
-                      <p><strong>Total Paid:</strong> ₹${
-                        populatedBooking.totalPrice
-                      }</p>
-                      <p><strong>Status:</strong> Confirmed</p>
-                    </div>
-                    
-                    <p>Thank you for choosing us!</p>
-                    
-                    <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
-                    <p style="color: #666; font-size: 12px;">
-                      This is an automated message. Please do not reply to this email.
-                    </p>
-                  </div>
-                `,
+                html: paymentConfirmationTemplate({
+                  name: populatedBooking.user.name,
+                  restaurantName: populatedBooking.dining.restaurant.name,
+                  dateTime: new Date(
+                    populatedBooking.reservationDateTime
+                  ).toLocaleString("en-IN", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }),
+                  guests: populatedBooking.guests,
+                  totalPrice: populatedBooking.totalPrice,
+                  bookingsUrl: `${process.env.FRONTEND_URL}/my-bookings`,
+                }),
               });
             }
           } catch (emailError) {
@@ -472,52 +460,31 @@ ReservationRouter.post("/reserve", verifyToken, async (req, res) => {
       });
     }
 
-    try {
-      await sendEmail({
-        from: {
-          name: "DineArea",
-          address: process.env.EMAIL_USER,
-        },
-        to: recipientEmail,
-        subject: `Booking Confirmation - ${diningData.restaurant.name}`,
-        text: `Hi ${recipientName},\n\nYour booking for ${diningData.restaurant.name} on ${reservationDateTime} has been confirmed.\n\nGuests: ${guests}\nTotal Price: ${totalPrice}\n\nThank you for choosing us!`,
-        html: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-              <h2 style="color: #333;">Booking Confirmation</h2>
-              <p>Hi ${recipientName},</p>
-              <p>Your booking has been confirmed successfully!</p>
-
-              <div style="background-color: #f9f9f9; padding: 15px; border-radius: 5px; margin: 20px 0;">
-                <h3 style="margin-top: 0;">Booking Details:</h3>
-                <p><strong>Dining Area:</strong> ${
-                  diningData.restaurant.name
-                }, (${diningData.cuisineType})</p>
-                <p><strong>Date & Time:</strong> ${new Date(
-                  reservationDateTime
-                ).toLocaleString()}</p>
-                <p><strong>Guests:</strong> ${guests}</p>
-                <p><strong>Total Price:</strong> ₹${totalPrice}</p>
-                <p><strong>Status:</strong> Confirmed</p>
-                ${
-                  specialRequests
-                    ? `<p><strong>Special Requests:</strong> ${specialRequests}</p>`
-                    : ""
-                }
-              </div>
-              
-              <p>If you have any questions or need to modify your reservation, please contact us.</p>
-              <p>Thank you for choosing us!</p>
-              
-              <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
-              <p style="color: #666; font-size: 12px;">
-                This is an automated message. Please do not reply to this email.
-              </p>
-            </div>
-          `,
-      });
-    } catch (emailError) {
+    // Send confirmation email in the background so booking response returns immediately
+    sendEmail({
+      from: {
+        name: "DineArea",
+        email: process.env.EMAIL_FROM,
+      },
+      to: recipientEmail,
+      subject: `Booking Confirmation - ${diningData.restaurant.name}`,
+      text: `Hi ${recipientName},\n\nYour booking for ${diningData.restaurant.name} on ${reservationDateTime} has been confirmed.\n\nGuests: ${guests}\nTotal Price: ₹${totalPrice}\n\nThank you for choosing us!`,
+      html: bookingConfirmationTemplate({
+        name: recipientName,
+        restaurantName: diningData.restaurant.name,
+        cuisineType: diningData.cuisineType,
+        dateTime: new Date(reservationDateTime).toLocaleString("en-IN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }),
+        guests,
+        totalPrice,
+        specialRequests,
+        bookingsUrl: `${process.env.FRONTEND_URL}/my-bookings`,
+      }),
+    }).catch((emailError) => {
       console.error("Failed to send confirmation email:", emailError.message);
-    }
+    });
 
     return res.status(201).json({
       message: "Booking Created Successfully",
@@ -542,7 +509,8 @@ ReservationRouter.get("/my-bookings", verifyToken, async (req, res) => {
         },
       })
       .populate("restaurant")
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
     return res.status(200).json({
       message: "Bookings fetched successfully",
@@ -899,37 +867,19 @@ ReservationRouter.get("/available-times/:diningId", async (req, res) => {
       });
     }
 
-    // Parse opening hours (assuming format like "9:00 AM - 10:00 PM")
-    const [openTime, closeTime] = restaurant.openingHours.split(" - ");
-
-    // Convert to 24-hour format
-    const parseTime = (timeStr) => {
-      const [time, modifier] = timeStr.split(" ");
-      let [hours, minutes] = time.split(":");
-
-      if (modifier === "PM" && hours !== "12") {
-        hours = parseInt(hours, 10) + 12;
-      } else if (modifier === "AM" && hours === "12") {
-        hours = "00";
-      }
-
-      return `${hours}:${minutes}`;
-    };
-
-    const openTime24 = parseTime(openTime);
-    const closeTime24 = parseTime(closeTime);
-
-    // Generate all possible time slots (e.g., every 30 minutes)
+    // Generate time slots from 10:00 AM (10:00) to 10:00 PM (22:00) inclusive every 30 minutes
     const timeSlots = [];
-    const [openHour, openMinute] = openTime24.split(":").map(Number);
-    const [closeHour, closeMinute] = closeTime24.split(":").map(Number);
+    const openHour = 10;
+    const openMinute = 0;
+    const closeHour = 22;
+    const closeMinute = 0;
 
     let currentHour = openHour;
     let currentMinute = openMinute;
 
     while (
       currentHour < closeHour ||
-      (currentHour === closeHour && currentMinute < closeMinute)
+      (currentHour === closeHour && currentMinute <= closeMinute)
     ) {
       const timeSlot = `${String(currentHour).padStart(2, "0")}:${String(
         currentMinute
@@ -956,7 +906,9 @@ ReservationRouter.get("/available-times/:diningId", async (req, res) => {
         $lte: endOfDay,
       },
       status: { $ne: "Cancelled" },
-    });
+    })
+      .select("reservationDateTime _id")
+      .lean();
 
     // Filter out booked time slots
     const bookedTimeSlots = reservations

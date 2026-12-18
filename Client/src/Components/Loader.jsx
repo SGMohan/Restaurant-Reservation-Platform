@@ -7,9 +7,10 @@ const Loader = () => {
     
     useEffect(() => {
         if (nextUrl) {
-            setTimeout(() => {
+            const timer = setTimeout(() => {
                 navigate(`/${nextUrl}`);
-            }, 8000);
+            }, 1200);
+            return () => clearTimeout(timer);
         }
     }, [nextUrl, navigate]);
 

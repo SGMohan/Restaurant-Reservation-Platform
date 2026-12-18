@@ -148,7 +148,7 @@ const RestaurantRegister = () => {
                 id="openingHours"
                 onChange={(e) => setOpeningHours(e.target.value)}
                 value={openingHours}
-                placeholder="12:00 AM - 10:00 PM"
+                placeholder="10:00 AM - 10:00 PM"
                 className="border border-gray-200 rounded w-full px-3 py-2.5 mt-1 outline-indigo-500 font-light"
                 required
               />

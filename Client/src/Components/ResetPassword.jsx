@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
+import PasswordEyeIcon from "./PasswordEyeIcon";
 import { assets } from "../assets/assets";
 import { useApp } from "../Context/AppContext";
 import { toast } from "react-hot-toast";
@@ -17,11 +18,14 @@ const ResetPasswordPage = () => {
   // State variables
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isValidToken, setIsValidToken] = useState(null);
   const [email, setEmail] = useState("");
   const [isSuccess, setIsSuccess] = useState(false);
+  const [countdown, setCountdown] = useState(5);
 
   // Get token and email from URL parameters
   const resetToken = searchParams.get("token");
@@ -36,21 +40,26 @@ const ResetPasswordPage = () => {
     validateResetToken();
   }, [resetToken, resetEmailFromUrl]);
 
-  // Redirect to login after successful password reset
+  // Countdown and redirect to login after successful password reset
   useEffect(() => {
-    if (isSuccess) {
-      const timer = setTimeout(() => {
-        navigate("/?openAuth=true&view=login", {
-          state: {
-            resetSuccess: true,
-            email: decodeURIComponent(resetEmailFromUrl),
-          },
-        });
-      }, 5000); // 5 seconds delay
+    if (!isSuccess) return;
 
-      return () => clearTimeout(timer);
+    if (countdown <= 0) {
+      navigate("/?openAuth=true&view=login", {
+        state: {
+          resetSuccess: true,
+          email: decodeURIComponent(resetEmailFromUrl),
+        },
+      });
+      return;
     }
-  }, [isSuccess, navigate, resetEmailFromUrl]);
+
+    const timer = setTimeout(() => {
+      setCountdown((prev) => prev - 1);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [isSuccess, countdown, navigate, resetEmailFromUrl]);
 
   /**
    * Validates the reset token from the URL
@@ -251,10 +260,10 @@ const ResetPasswordPage = () => {
                   <img
                     src={assets.lockIcon}
                     alt="Lock Icon"
-                    className="invert opacity-100"
+                    className="brightness-0"
                   />
                   <input
-                    type="password"
+                    type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="outline-none text-gray-600 flex-1 min-w-0"
@@ -262,6 +271,15 @@ const ResetPasswordPage = () => {
                     required
                     disabled={isLoading || isSuccess}
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="text-black hover:opacity-70 shrink-0 cursor-pointer focus:outline-none transition-opacity"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    tabIndex={-1}
+                  >
+                    <PasswordEyeIcon isOpen={!showPassword} className="w-5 h-5" />
+                  </button>
                 </div>
 
                 {/* Confirm Password Input */}
@@ -269,10 +287,10 @@ const ResetPasswordPage = () => {
                   <img
                     src={assets.lockIcon}
                     alt="Lock Icon"
-                    className="invert opacity-100"
+                    className="brightness-0"
                   />
                   <input
-                    type="password"
+                    type={showConfirmPassword ? "text" : "password"}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     className="outline-none text-gray-600 flex-1 min-w-0"
@@ -280,6 +298,20 @@ const ResetPasswordPage = () => {
                     required
                     disabled={isLoading || isSuccess}
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    className="text-black hover:opacity-70 shrink-0 cursor-pointer focus:outline-none transition-opacity"
+                    aria-label={
+                      showConfirmPassword ? "Hide confirm password" : "Show confirm password"
+                    }
+                    tabIndex={-1}
+                  >
+                    <PasswordEyeIcon
+                      isOpen={!showConfirmPassword}
+                      className="w-5 h-5"
+                    />
+                  </button>
                 </div>
 
                 {/* Submit Button */}
@@ -321,7 +353,11 @@ const ResetPasswordPage = () => {
           ) : (
             <div className="mb-6 p-3 bg-green-50 text-green-700 text-sm rounded border border-green-200 text-center">
               Your password has been successfully updated. Redirecting to login
-              in 5 seconds...
+              in{" "}
+              <span className="font-semibold tabular-nums">
+                {Math.max(countdown, 1)}
+              </span>{" "}
+              {countdown === 1 ? "second" : "seconds"}...
             </div>
           )}
 

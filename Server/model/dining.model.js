@@ -16,5 +16,8 @@ const DiningSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+DiningSchema.index({ isAvailable: 1, createdAt: -1 });
+DiningSchema.index({ restaurant: 1 });
+
 const DiningModel = mongoose.model("dinings", DiningSchema);
 module.exports = DiningModel;

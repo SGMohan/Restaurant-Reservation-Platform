@@ -2,15 +2,24 @@ import React, { useState, useEffect, useRef } from "react";
 import { FiX, FiMinus, FiSend, FiMaximize2 } from "react-icons/fi";
 import { io } from "socket.io-client";
 import { Link } from "react-router-dom";
-import axios from "axios";
+import { api, getFriendlyErrorMessage } from "../utils/api";
 import { useApp } from "../Context/AppContext";
 
 // Configuration for Backend and Sockets
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:3000";
-const socket = io(BACKEND_URL, {
-  withCredentials: true,
-  autoConnect: false,
-});
+let socketInstance = null;
+
+const getSocket = () => {
+  if (!socketInstance) {
+    socketInstance = io(BACKEND_URL, {
+      withCredentials: true,
+      autoConnect: false,
+      reconnectionAttempts: 3,
+      reconnectionDelay: 1500,
+    });
+  }
+  return socketInstance;
+};
 
 /**
  * Parses markdown-style links [text](url) in AI responses into clickable React Router Links.
@@ -89,22 +98,35 @@ const AIAssistant = () => {
     scrollToBottom();
   }, [chatHistory, isAiTyping, isOpen, isTypingEffectActive]);
 
-  // Initial setup
+  // Reveal floating button gently after paint
   useEffect(() => {
-    const timer = setTimeout(() => setIsVisible(true), 1000);
-    socket.connect();
-    socket.on("connect", () => console.log("Connected to AI Socket"));
-    socket.on("ai_online", () => setIsOnline(true));
-    socket.on("ai_typing", (data) => setIsAiTyping(data.typing));
-    
-
+    const timer = setTimeout(() => setIsVisible(true), 600);
     localStorage.removeItem("ai_session_id");
-    
-    return () => {
-      socket.disconnect();
-      clearTimeout(timer);
-    };
+    return () => clearTimeout(timer);
   }, []);
+
+  // Lazily connect Socket.IO only when the chat window is opened
+  useEffect(() => {
+    if (!isOpen) return;
+    const socket = getSocket();
+    const handleOnline = () => setIsOnline(true);
+    const handleTyping = (data) => setIsAiTyping(data.typing);
+    const handleConnectError = () => setIsOnline(false);
+
+    socket.on("ai_online", handleOnline);
+    socket.on("ai_typing", handleTyping);
+    socket.on("connect_error", handleConnectError);
+
+    if (!socket.connected) {
+      socket.connect();
+    }
+
+    return () => {
+      socket.off("ai_online", handleOnline);
+      socket.off("ai_typing", handleTyping);
+      socket.off("connect_error", handleConnectError);
+    };
+  }, [isOpen]);
 
   /**
    * Typewriter Effect
@@ -189,11 +211,11 @@ const AIAssistant = () => {
     const currentMsg = message;
     setMessage("");
     
-    socket.emit("user_typing", { active: true });
+    getSocket().emit("user_typing", { active: true });
     setIsAiTyping(true);
 
     try {
-      const res = await axios.post(`${BACKEND_URL}/chat/send`, {
+      const res = await api.post("/chat/send", {
         message: currentMsg,
       });
 
@@ -206,18 +228,17 @@ const AIAssistant = () => {
           displayedContent: "", // Start typing from scratch
           timestamp: new Date()
         };
-        
-
 
         setChatHistory((prev) => [...prev, aiEntry]);
         typeMessage(newMsgId, res.data.data);
       }
     } catch (err) {
       console.error("Chat fail:", err);
+      const friendly = getFriendlyErrorMessage(err, "Sorry, I had a hiccup. Please try again!");
       setChatHistory((prev) => [...prev, {
         role: "assistant",
-        content: "Sorry, I had a hiccup. Please try again!",
-        displayedContent: "Sorry, I had a hiccup. Please try again!",
+        content: friendly,
+        displayedContent: friendly,
         timestamp: new Date()
       }]);
     } finally {

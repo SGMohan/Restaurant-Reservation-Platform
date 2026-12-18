@@ -1,20 +1,30 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { assets, featuresIcon } from "../assets/assets";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Star from "../Components/Star";
 import { useApp } from "../Context/AppContext";
+import { optimizeImageUrl } from "../utils/image";
+import { RetryBanner } from "../Components/SmartLoader";
+
+const getStableStats = (id = "") => {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 31 + id.charCodeAt(i)) % 10000;
+  }
+  const rating = Math.min(3.5 + (hash % 4) * 0.5, 5.0);
+  const reviewCount = 50 + (hash % 451);
+  return { rating, reviewCount };
+};
 
 /**
  * Restaurants page component that displays a list of dining options
  * with filtering and search capabilities
  */
 const Restaurants = () => {
-  // Router and context hooks
   const [searchParams, setSearchParams] = useSearchParams();
-  const { dinings, CURRENCY, fetchDinings } = useApp();
+  const { dinings, CURRENCY, loadingDinings, diningsError, fetchDinings } = useApp();
   const navigate = useNavigate();
 
-  // State management
   const [openFilters, setOpenFilters] = useState(false);
   const [filters, setFilters] = useState({
     dietary: [],
@@ -25,7 +35,7 @@ const Restaurants = () => {
     cuisine: [],
   });
   const [currentPage, setCurrentPage] = useState(1);
-  const [isLoading, setIsLoading] = useState(true);
+  const isLoading = loadingDinings && dinings.length === 0;
   const itemsPerPage = 4;
 
   // ========== UTILITY FUNCTIONS ========== //
@@ -87,32 +97,29 @@ const Restaurants = () => {
     setCurrentPage(1);
   };
 
-  /**
-   * Get unique filter options from dining data
-   * @param {string} key - Property key to extract options from
-   * @returns {Array} Array of unique options
-   */
-  const getUniqueOptions = (key) => {
-    const options = new Set();
-
-    if (!Array.isArray(dinings)) return [];
-
-    dinings.forEach((dining) => {
-      if (dining[key]) {
-        if (Array.isArray(dining[key])) {
-          dining[key].forEach((option) => options.add(option));
-        } else {
-          options.add(dining[key]);
+  // Memoize filter options derived from dining data
+  const { dietaryOptions, ambianceOptions, featuresOptions } = useMemo(() => {
+    const collect = (key) => {
+      const options = new Set();
+      if (!Array.isArray(dinings)) return [];
+      dinings.forEach((dining) => {
+        if (dining[key]) {
+          if (Array.isArray(dining[key])) {
+            dining[key].forEach((option) => options.add(option));
+          } else {
+            options.add(dining[key]);
+          }
         }
-      }
-    });
-    return Array.from(options);
-  };
+      });
+      return Array.from(options);
+    };
 
-  // Generate filter options from actual data
-  const dietaryOptions = getUniqueOptions("dietaryOptions");
-  const ambianceOptions = getUniqueOptions("ambiance");
-  const featuresOptions = getUniqueOptions("features");
+    return {
+      dietaryOptions: collect("dietaryOptions"),
+      ambianceOptions: collect("ambiance"),
+      featuresOptions: collect("features"),
+    };
+  }, [dinings]);
 
   // Price range options
   const priceRangeOptions = [
@@ -173,83 +180,79 @@ const Restaurants = () => {
     }
   }, [searchParams, CURRENCY]);
 
+  const currentDestination = searchParams.get("destination");
+  const currentCuisine = searchParams.get("cuisineType");
+
   /**
    * Filter restaurants based on selected filters and URL parameters
    */
-  const filteredRestaurants = Array.isArray(dinings)
-    ? dinings.filter((dining) => {
-        const destination = searchParams.get("destination");
-        const cuisineType = searchParams.get("cuisineType");
+  const filteredRestaurants = useMemo(() => {
+    if (!Array.isArray(dinings)) return [];
+    const destination = searchParams.get("destination");
+    const cuisineType = searchParams.get("cuisineType");
 
-        // Destination filter (from URL)
-        if (
-          destination &&
-          !dining.restaurant?.city
-            ?.toLowerCase()
-            .includes(destination.toLowerCase())
-        ) {
+    return dinings.filter((dining) => {
+      if (
+        destination &&
+        !dining.restaurant?.city
+          ?.toLowerCase()
+          .includes(destination.toLowerCase())
+      ) {
+        return false;
+      }
+
+      if (
+        cuisineType &&
+        !dining.cuisineType?.toLowerCase().includes(cuisineType.toLowerCase())
+      ) {
+        return false;
+      }
+
+      if (
+        filters.cuisine.length > 0 &&
+        !filters.cuisine.some((cuisine) =>
+          dining.cuisineType?.toLowerCase().includes(cuisine.toLowerCase())
+        )
+      ) {
+        return false;
+      }
+
+      if (
+        filters.dietary.length > 0 &&
+        !filters.dietary.some((diet) => dining.dietaryOptions?.includes(diet))
+      ) {
+        return false;
+      }
+
+      if (
+        filters.ambiance.length > 0 &&
+        !filters.ambiance.some((amb) => dining.ambiance?.includes(amb))
+      ) {
+        return false;
+      }
+
+      if (
+        filters.features.length > 0 &&
+        !filters.features.some((feat) => dining.features?.includes(feat))
+      ) {
+        return false;
+      }
+
+      if (filters.priceRange.length > 0) {
+        const price = parseInt(dining.priceRange, 10);
+        const range = filters.priceRange[0];
+        if (price < range.min || price > range.max) {
           return false;
         }
+      }
 
-        // Cuisine type filter (from URL)
-        if (
-          cuisineType &&
-          !dining.cuisineType?.toLowerCase().includes(cuisineType.toLowerCase())
-        ) {
-          return false;
-        }
+      if (filters.rating && dining.rating < filters.rating) {
+        return false;
+      }
 
-        // Additional cuisine filter (from sidebar filters)
-        if (
-          filters.cuisine.length > 0 &&
-          !filters.cuisine.some((cuisine) =>
-            dining.cuisineType?.toLowerCase().includes(cuisine.toLowerCase())
-          )
-        ) {
-          return false;
-        }
-
-        // Dietary restrictions filter
-        if (
-          filters.dietary.length > 0 &&
-          !filters.dietary.some((diet) => dining.dietaryOptions?.includes(diet))
-        ) {
-          return false;
-        }
-
-        // Ambiance filter
-        if (
-          filters.ambiance.length > 0 &&
-          !filters.ambiance.some((amb) => dining.ambiance?.includes(amb))
-        ) {
-          return false;
-        }
-
-        // Features filter
-        if (
-          filters.features.length > 0 &&
-          !filters.features.some((feat) => dining.features?.includes(feat))
-        ) {
-          return false;
-        }
-
-        // Price range filter
-        if (filters.priceRange.length > 0) {
-          const price = parseInt(dining.priceRange);
-          const range = filters.priceRange[0];
-          if (price < range.min || price > range.max) {
-            return false;
-          }
-        }
-
-        // Rating filter
-        if (filters.rating && dining.rating < filters.rating) {
-          return false;
-        }
-
-        return true;
-      })
-    : [];
+      return true;
+    });
+  }, [dinings, searchParams, filters]);
 
   /**
    * Clear all filters and URL parameters
@@ -276,20 +279,12 @@ const Restaurants = () => {
     indexOfLastItem
   );
 
-  /**
-   * Fetch dining data on component mount
-   */
+  // Fetch dinings only if not already loaded
   useEffect(() => {
-    const loadData = async () => {
-      setIsLoading(true);
-      if (!Array.isArray(dinings) || dinings.length === 0) {
-        await fetchDinings();
-      }
-      setIsLoading(false);
-    };
-
-    loadData();
-  }, []);
+    if (!Array.isArray(dinings) || dinings.length === 0) {
+      fetchDinings();
+    }
+  }, [dinings.length, fetchDinings]);
 
   /**
    * Reset current page when search parameters change
@@ -297,10 +292,6 @@ const Restaurants = () => {
   useEffect(() => {
     setCurrentPage(1);
   }, [searchParams]);
-
-  // Get current destination and cuisine for display
-  const currentDestination = searchParams.get("destination");
-  const currentCuisine = searchParams.get("cuisineType");
 
   // ========== SUB-COMPONENTS ========== //
 
@@ -432,6 +423,11 @@ const Restaurants = () => {
               <RestaurantSkeleton key={index} />
             ))}
           </div>
+        ) : diningsError && dinings.length === 0 ? (
+          <RetryBanner
+            message={diningsError}
+            onRetry={() => fetchDinings({ force: true })}
+          />
         ) : filteredRestaurants.length === 0 ? (
           <div className="py-12 text-center">
             <p className="text-gray-500 text-lg">
@@ -451,9 +447,8 @@ const Restaurants = () => {
         ) : (
           <>
             {currentItems.map((dining) => {
-              // Generate random rating and review count for each restaurant
-              const randomRating = generateRandomRating();
-              const randomReviewCount = generateRandomReviewCount();
+              const { rating: randomRating, reviewCount: randomReviewCount } =
+                getStableStats(dining._id);
 
               return (
                 <div
@@ -465,9 +460,13 @@ const Restaurants = () => {
                       navigate(`/dinings/${dining._id}`);
                       window.scrollTo(0, 0);
                     }}
-                    src={dining.images?.[0] || assets.defaultRestaurantImage}
+                    src={
+                      optimizeImageUrl(dining.images?.[0], 720) ||
+                      assets.defaultRestaurantImage
+                    }
                     alt="Dining-Images"
                     loading="lazy"
+                    decoding="async"
                     className="w-full md:w-[360px] h-[240px] rounded-lg shadow-md object-cover hover:cursor-pointer"
                   />
 

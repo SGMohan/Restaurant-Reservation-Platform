@@ -14,5 +14,8 @@ const RestaurantSchema = new mongoose.Schema(
   }
 );
 
+RestaurantSchema.index({ owner: 1 });
+RestaurantSchema.index({ city: 1 });
+
 const RestaurantModel = mongoose.model("restaurants", RestaurantSchema);
 module.exports = RestaurantModel;

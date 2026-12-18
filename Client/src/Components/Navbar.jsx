@@ -1,8 +1,9 @@
-import { useEffect, useState, useRef } from "react";
+import { lazy, Suspense, useEffect, useState, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { assets } from "../assets/assets";
-import AuthModal from "./AuthModal";
 import { useApp } from "../Context/AppContext";
+
+const AuthModal = lazy(() => import("./AuthModal"));
 
 /**
  * Navigation bar component with responsive design
@@ -89,7 +90,7 @@ const Navbar = () => {
   }, [location.pathname]);
 
   // Dynamic navbar classes based on scroll state
-  const navbarClasses = `fixed top-0 left-0 w-full flex items-center justify-between px-4 md:px-16 lg:px-24 xl:px-32 transition-all duration-500 z-50 ${
+  const navbarClasses = `fixed top-0 left-0 w-full flex items-center justify-between gap-4 px-4 md:px-6 lg:px-16 xl:px-32 transition-all duration-500 z-50 ${
     isScrolled
       ? "bg-white/80 shadow-md text-gray-700 backdrop-blur-lg py-3 md:py-4"
       : "bg-transparent text-white py-4 md:py-6"
@@ -145,21 +146,21 @@ const Navbar = () => {
     <>
       <nav className={navbarClasses}>
         {/* Logo */}
-        <Link to="/">
+        <Link to="/" className="shrink-0">
           <img
             src={assets.logo}
             alt="logo"
-            className={`h-9 ${isScrolled ? "invert opacity-80" : ""}`}
+            className={`h-8 lg:h-9 ${isScrolled ? "invert opacity-80" : ""}`}
           />
         </Link>
 
         {/* Desktop Navigation */}
-        <div className="hidden md:flex items-center gap-4 lg:gap-8">
+        <div className="hidden md:flex items-center md:gap-4 lg:gap-8">
           {navLinks.map((link, i) => (
             <Link
               key={i}
               to={link.path}
-              className={`group flex flex-col gap-0.5 ${
+              className={`group flex flex-col gap-0.5 whitespace-nowrap text-sm lg:text-base ${
                 isScrolled ? "text-gray-700" : "text-white"
               }`}
             >
@@ -172,14 +173,14 @@ const Navbar = () => {
             </Link>
           ))}
           {!loadingUser && isLogin && (
-            <div className="group flex flex-col gap-0.5">
+            <div className="group flex flex-col gap-0.5 shrink-0">
               <button
                 onClick={() =>
                   isOwner ? navigate("/owner") : setShowRegister(true)
                 }
-                className={`border px-4 py-1 text-sm font-light rounded-full cursor-pointer transition-all ${
+                className={`border px-3 lg:px-4 py-1 text-xs lg:text-sm font-normal whitespace-nowrap rounded-full cursor-pointer transition-all ${
                   isScrolled ? "text-gray-700" : "text-white"
-                } text-base font-normal`}
+                }`}
               >
                 {isOwner ? "Dashboard" : "List Your Restaurant"}
               </button>
@@ -188,11 +189,11 @@ const Navbar = () => {
         </div>
 
         {/* Desktop Auth Section */}
-        <div className="hidden md:flex items-center gap-5">
+        <div className="hidden md:flex items-center gap-3 lg:gap-5 shrink-0">
           <img
             src={assets.searchIcon}
             alt="searchIcon"
-            className={`h-7 ${
+            className={`h-5 lg:h-7 ${
               isScrolled ? "invert opacity-80" : ""
             } transition-all duration-300 hover:cursor-pointer`}
           />
@@ -200,7 +201,7 @@ const Navbar = () => {
             <div className="relative">
               <button
                 ref={profileButtonRef}
-                className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-black text-white flex items-center justify-center hover:opacity-80 transition-opacity hover:cursor-pointer"
+                className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-black text-white flex items-center justify-center hover:opacity-80 transition-opacity hover:cursor-pointer"
                 onClick={toggleDropdown}
               >
                 {user?.name?.charAt(0)?.toUpperCase() || "U"}
@@ -234,7 +235,7 @@ const Navbar = () => {
           ) : (
             <button
               onClick={handleLoginClick}
-              className={`px-8 py-2.5 rounded-full ml-4 transition-all duration-500 hover:cursor-pointer ${
+              className={`px-6 lg:px-8 py-2 lg:py-2.5 text-sm lg:text-base whitespace-nowrap rounded-full ml-1 lg:ml-4 transition-all duration-500 hover:cursor-pointer ${
                 isScrolled ? "bg-black text-white" : "text-black bg-white"
               }`}
             >
@@ -340,10 +341,14 @@ const Navbar = () => {
           )}
         </div>
 
-        <AuthModal
-          isOpen={showAuthModal}
-          onClose={() => setShowAuthModal(false)}
-        />
+        {showAuthModal && (
+          <Suspense fallback={null}>
+            <AuthModal
+              isOpen={showAuthModal}
+              onClose={() => setShowAuthModal(false)}
+            />
+          </Suspense>
+        )}
       </nav>
     </>
   );

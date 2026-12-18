@@ -1,6 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
 import {
   FiCalendar,
   FiUsers,
@@ -14,71 +13,64 @@ import {
 import { FaIndianRupeeSign } from "react-icons/fa6";
 import { useApp } from "../Context/AppContext";
 import toast from "react-hot-toast";
+import { api, dedupedGet, getFriendlyErrorMessage } from "../utils/api";
+import { optimizeImageUrl } from "../utils/image";
+import { BookingsSkeleton, RetryBanner } from "../Components/SmartLoader";
 
 const MyBookings = () => {
-  const { token, BACKEND_URL } = useApp();
+  const { token } = useApp();
   const [bookings, setBookings] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(token));
+  const [fetchError, setFetchError] = useState(null);
   const [expandedBooking, setExpandedBooking] = useState(null);
   const navigate = useNavigate();
 
-  // Fetch bookings on component mount
-  useEffect(() => {
-    const fetchBookings = async () => {
-      try {
-        const response = await axios.get(
-          `${BACKEND_URL}/reservation/my-bookings`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        );
-        setBookings(response.data.data);
-      } catch (error) {
-        console.error("Error fetching bookings:", error);
-        toast.error("Failed to load bookings");
-      } finally {
-        setLoading(false);
-      }
-    };
+  const fetchBookings = useCallback(async ({ silent = false } = {}) => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
 
-    if (token) {
-      fetchBookings();
-    } else {
+    if (!silent) {
+      setLoading(true);
+    }
+    setFetchError(null);
+
+    try {
+      const response = await dedupedGet("/reservation/my-bookings", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      setBookings(response.data.data || []);
+    } catch (error) {
+      console.error("Error fetching bookings:", error);
+      const message = getFriendlyErrorMessage(error, "Failed to load bookings");
+      setFetchError(message);
+      toast.error(message);
+    } finally {
       setLoading(false);
     }
-  }, [token, BACKEND_URL]);
+  }, [token]);
 
-  // Handle payment success redirect
+  // Single unified fetch on mount and payment success redirect
   useEffect(() => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
     const urlParams = new URLSearchParams(window.location.search);
     const paymentSuccess = urlParams.get("payment_success");
     const sessionId = urlParams.get("session_id");
 
     if (paymentSuccess === "true" && sessionId) {
       toast.success("Payment successful! Your booking is confirmed.");
-
-      const fetchBookings = async () => {
-        try {
-          const response = await axios.get(
-            `${BACKEND_URL}/reservation/my-bookings`,
-            {
-              headers: {
-                Authorization: `Bearer ${token}`,
-              },
-            }
-          );
-          setBookings(response.data.data);
-        } catch (error) {
-          console.error("Error refreshing bookings:", error);
-        }
-      };
-
-      fetchBookings();
       window.history.replaceState({}, document.title, "/my-bookings");
     }
-  }, [token, BACKEND_URL]);
+
+    fetchBookings();
+  }, [token, fetchBookings]);
 
   const toggleDetails = (bookingId) => {
     setExpandedBooking(expandedBooking === bookingId ? null : bookingId);
@@ -168,8 +160,8 @@ const MyBookings = () => {
 
   const handleCancelBooking = async (bookingId) => {
     try {
-      const response = await axios.post(
-        `${BACKEND_URL}/reservation/cancel/${bookingId}`,
+      const response = await api.post(
+        `/reservation/cancel/${bookingId}`,
         {},
         {
           headers: {
@@ -198,8 +190,8 @@ const MyBookings = () => {
     try {
       const loadingToast = toast.loading("Preparing payment...");
 
-      const { data } = await axios.post(
-        `${BACKEND_URL}/reservation/stripe-payment`,
+      const { data } = await api.post(
+        `/reservation/stripe-payment`,
         { bookingId },
         {
           headers: {
@@ -222,12 +214,8 @@ const MyBookings = () => {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500"></div>
-      </div>
-    );
+  if (loading && bookings.length === 0) {
+    return <BookingsSkeleton />;
   }
 
   if (!token) {
@@ -290,7 +278,9 @@ const MyBookings = () => {
           <div className="col-span-2 text-right">Status</div>
         </div>
 
-        {bookings.length > 0 ? (
+        {fetchError && bookings.length === 0 ? (
+          <RetryBanner message={fetchError} onRetry={() => fetchBookings()} />
+        ) : bookings.length > 0 ? (
           bookings.map((booking) => {
             const diningArea = booking.dining || {};
             const restaurant =
@@ -322,11 +312,14 @@ const MyBookings = () => {
                     </div>
                     <img
                       src={
-                        diningArea.images?.[0] ||
-                        restaurant.images?.[0] ||
-                        "/placeholder-dining.jpg"
+                        optimizeImageUrl(
+                          diningArea.images?.[0] || restaurant.images?.[0],
+                          480
+                        ) || "/placeholder-dining.jpg"
                       }
                       alt="dining area"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-40 rounded-lg object-cover shadow-sm"
                     />
                   </div>
@@ -334,11 +327,14 @@ const MyBookings = () => {
                   <div className="hidden md:flex col-span-6 gap-4">
                     <img
                       src={
-                        diningArea.images?.[0] ||
-                        restaurant.images?.[0] ||
-                        "/placeholder-dining.jpg"
+                        optimizeImageUrl(
+                          diningArea.images?.[0] || restaurant.images?.[0],
+                          320
+                        ) || "/placeholder-dining.jpg"
                       }
                       alt="dining area"
+                      loading="lazy"
+                      decoding="async"
                       className="w-32 h-24 rounded-lg object-cover shadow-sm"
                     />
                     <div className="flex flex-col gap-1">
