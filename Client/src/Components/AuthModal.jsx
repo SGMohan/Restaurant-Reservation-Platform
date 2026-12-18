@@ -256,11 +256,7 @@ const AuthModal = ({
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 tabIndex={-1}
               >
-                {showPassword ? (
-                  <PasswordEyeIcon isOpen={false} className="w-5 h-5" />
-                ) : (
-                  <PasswordEyeIcon isOpen={true} className="w-5 h-5" />
-                )}
+                <PasswordEyeIcon isOpen={showPassword} className="w-5 h-5" />
               </button>
             </div>
 
@@ -392,11 +388,7 @@ const AuthModal = ({
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 tabIndex={-1}
               >
-                {showPassword ? (
-                  <PasswordEyeIcon isOpen={false} className="w-5 h-5" />
-                ) : (
-                  <PasswordEyeIcon isOpen={true} className="w-5 h-5" />
-                )}
+                <PasswordEyeIcon isOpen={showPassword} className="w-5 h-5" />
               </button>
             </div>
 

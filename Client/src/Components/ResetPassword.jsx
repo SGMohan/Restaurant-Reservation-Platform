@@ -278,7 +278,7 @@ const ResetPasswordPage = () => {
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     tabIndex={-1}
                   >
-                    <PasswordEyeIcon isOpen={!showPassword} className="w-5 h-5" />
+                    <PasswordEyeIcon isOpen={showPassword} className="w-5 h-5" />
                   </button>
                 </div>
 
@@ -308,7 +308,7 @@ const ResetPasswordPage = () => {
                     tabIndex={-1}
                   >
                     <PasswordEyeIcon
-                      isOpen={!showConfirmPassword}
+                      isOpen={showConfirmPassword}
                       className="w-5 h-5"
                     />
                   </button>
