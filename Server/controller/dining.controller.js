@@ -1,4 +1,5 @@
 const DiningRouter = require("express").Router();
+const fs = require("fs").promises;
 const cloudinary = require("cloudinary").v2;
 const { verifyToken } = require("../middleware/auth.middleware");
 const RestaurantModel = require("../model/restaurant.model");
@@ -22,14 +23,18 @@ DiningRouter.post(
         });
       }
       //upload images to cloudinary with automatic format & quality compression
-      const uploadImages = req.files.map(async (file) => {
-        const response = await cloudinary.uploader.upload(file.path, {
-          folder: "dining_images",
-          transformation: [
-            { width: 1200, crop: "limit", quality: "auto", fetch_format: "auto" },
-          ],
-        });
-        return response.secure_url;
+      const uploadImages = (req.files || []).map(async (file) => {
+        try {
+          const response = await cloudinary.uploader.upload(file.path, {
+            folder: "dining_images",
+            transformation: [
+              { width: 1200, crop: "limit", quality: "auto", fetch_format: "auto" },
+            ],
+          });
+          return response.secure_url;
+        } finally {
+          await fs.unlink(file.path).catch(() => {});
+        }
       });
       //wait for all images upload
       const images = await Promise.all(uploadImages);

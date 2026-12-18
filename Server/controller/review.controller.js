@@ -1,4 +1,5 @@
 const ReviewRouter = require("express").Router();
+const fs = require("fs").promises;
 const ReviewModel = require("../model/review.model");
 const RestaurantModel = require("../model/restaurant.model");
 const DiningModel = require("../model/dining.model");
@@ -11,13 +12,17 @@ const UserModel = require("../model/user.model");
 // Helper function: Upload multiple images to Cloudinary
 const uploadImages = async (files) => {
   const uploads = files.map(async (file) => {
-    const response = await cloudinary.uploader.upload(file.path, {
-      folder: "reviews",
-      transformation: [
-        { width: 1200, crop: "limit", quality: "auto", fetch_format: "auto" },
-      ],
-    });
-    return response.secure_url;
+    try {
+      const response = await cloudinary.uploader.upload(file.path, {
+        folder: "reviews",
+        transformation: [
+          { width: 1200, crop: "limit", quality: "auto", fetch_format: "auto" },
+        ],
+      });
+      return response.secure_url;
+    } finally {
+      await fs.unlink(file.path).catch(() => {});
+    }
   });
   return Promise.all(uploads);
 };
